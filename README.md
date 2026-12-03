@@ -40,6 +40,28 @@ Export Model → Tensorflow.js → Upload (shareable link).
 3. Environment Variables: `TM_MODEL_URL` = model link (with `/` at the end), optional `FRUIT_THRESHOLD` (default 0.7).
 4. **Deploy**, then open the project link and allow the camera.
 
+## Assignment 17 – Run other services on the edge
+
+The decision function `api/fruit.js` (the "serverless trigger" of assignment 16) also runs on the **edge device**
+(my laptop) inside a **Docker container**, without any change to its code.
+
+```
+edge/server.js    small Node HTTP server: serves src/index.html and calls api/fruit.js for /api/fruit
+                  (adds the res.status() / res.json() helpers that Vercel normally provides)
+edge/Dockerfile   node:20-alpine image with api/, src/ and server.js, RUNS_ON="edge (Docker container)"
+```
+
+```
+docker build -f edge/Dockerfile -t fruit-edge .
+docker run -d --name fruit-edge -p 8080:8080 -e TM_MODEL_URL=<model link> fruit-edge
+docker logs -f fruit-edge          # shows every prediction handled on the edge
+```
+
+Open `http://localhost:8080` (edge) and the Vercel link (cloud): the log of the page shows where the function
+ran (`runsOn`) and the round-trip time in ms.
+
+Without Docker: `node edge/server.js` (Node 18+) runs the same edge module.
+
 ## Run locally
 
 ```

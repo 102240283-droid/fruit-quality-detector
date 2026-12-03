@@ -52,7 +52,7 @@
 
     <div class="card" style="margin-top:12px">
         <b>Log (prediction sent to /api/fruit -&gt; command received)</b>
-        <table id="log"><tr><th>#</th><th>Time</th><th>Top prediction</th><th>State</th><th>Command</th></tr></table>
+        <table id="log"><tr><th>#</th><th>Time</th><th>Top prediction</th><th>State</th><th>Command</th><th>Runs on</th><th>Response (ms)</th></tr></table>
     </div>
 
     <script>
@@ -82,7 +82,7 @@
 
             document.getElementById("captureBtn").disabled = false;
             setStatus("Model loaded: classes = " + model.getClassLabels().join(", ") +
-                      " | threshold = " + settings.threshold);
+                      " | threshold = " + settings.threshold + " | decision function runs on: " + settings.runsOn);
         }
 
         // Capture one image from the camera (like the camera sensor in the lesson) and classify it
@@ -97,12 +97,14 @@
                 .map(p => p.className + ": " + (p.probability * 100).toFixed(1) + " %").join("<br>");
 
             // Send the prediction values to the serverless function, which decides and returns a command
+            const t0 = performance.now();          // measure the round trip to the decision function
             const r = await fetch("/api/fruit", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ predictions: predictions.map(p => ({ className: p.className, probability: p.probability })) })
             });
             const result = await r.json();
+            result.ms = Math.round(performance.now() - t0);
             applyCommand(result);
         }
 
@@ -117,7 +119,7 @@
             const row = document.getElementById("log").insertRow(1);
             row.innerHTML = "<td>" + count + "</td><td>" + new Date().toLocaleTimeString() + "</td><td>" +
                 result.top.className + " (" + (result.top.probability * 100).toFixed(1) + " %)</td><td>" +
-                result.state + "</td><td>" + result.command + "</td>";
+                result.state + "</td><td>" + result.command + "</td><td>" + result.runsOn + "</td><td>" + result.ms + "</td>";
         }
 
         function toggleAuto() {

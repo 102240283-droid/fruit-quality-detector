@@ -12,6 +12,9 @@
 
 const THRESHOLD = parseFloat(process.env.FRUIT_THRESHOLD || "0.7");
 
+// Where this function is running: Vercel sets VERCEL=1, the edge container sets RUNS_ON
+const RUNS_ON = process.env.RUNS_ON || (process.env.VERCEL ? "cloud (Vercel)" : "local");
+
 // Map a class name of the model to a fruit state
 function stateOf(className) {
     const name = className.toLowerCase();
@@ -40,7 +43,8 @@ module.exports = (req, res) => {
     if (req.method === "GET") {
         return res.status(200).json({
             modelUrl: process.env.TM_MODEL_URL || "",
-            threshold: THRESHOLD
+            threshold: THRESHOLD,
+            runsOn: RUNS_ON
         });
     }
     if (req.method !== "POST") {
@@ -62,7 +66,8 @@ module.exports = (req, res) => {
         top: { className: result.top.className, probability: result.top.probability },
         state: result.state,
         command: result.command,
-        threshold: THRESHOLD
+        threshold: THRESHOLD,
+        runsOn: RUNS_ON
     });
 };
 

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Fruit Quality Detector</title>
+
+    <!-- TensorFlow.js + Teachable Machine image library (versions from the Teachable Machine export page) -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.3/dist/teachablemachine-image.min.js"></script>
+
+    <style>
+        body { font-family: Segoe UI, Arial, sans-serif; margin: 0; padding: 12px; background: #f4f4f4; }
+        h2 { margin: 4px 0 10px; }
+        .row { display: flex; flex-wrap: wrap; gap: 12px; }
+        .card { background: #fff; border-radius: 6px; padding: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+        video, canvas { width: 320px; height: 240px; background: #222; border-radius: 4px; display: block; }
+        button { padding: 8px 14px; font-size: 15px; margin: 8px 6px 0 0; cursor: pointer; }
+        #led { width: 70px; height: 70px; border-radius: 50%; margin: 6px auto; background: #555;
+               border: 3px solid #333; transition: background .2s; }
+        #led.on { background: #ff2020; box-shadow: 0 0 25px #ff2020; }
+        #led.blink { animation: blink .5s infinite alternate; }
+        @keyframes blink { from { background: #555; } to { background: #ffb000; box-shadow: 0 0 20px #ffb000; } }
+        table { border-collapse: collapse; font-size: 13px; }
+        td, th { border: 1px solid #ccc; padding: 3px 6px; text-align: left; }
+        #status { font-size: 14px; color: #444; margin-bottom: 8px; }
+    </style>
+</head>
+<body>
+    <h2>Fruit quality detector (IoT device)</h2>
+    <div id="status">Loading...</div>
+
+    <div class="row">
+        <div class="card">
+            <b>Camera</b>
+            <video id="video" autoplay playsinline muted></video>
+            <button id="captureBtn" onclick="captureAndClassify()" disabled>Capture &amp; classify</button>
+            <label><input type="checkbox" id="auto" onchange="toggleAuto()"> Auto (every 2 s)</label>
+        </div>
+        <div class="card">
+            <b>Captured image</b>
+            <canvas id="canvas" width="224" height="224"></canvas>
+            <div id="predictions" style="font-size:13px;margin-top:6px"></div>
+        </div>
+        <div class="card" style="text-align:center;min-width:170px">
+            <b>Actuator (LED)</b>
+            <div id="led"></div>
+            <div id="command" style="font-weight:bold">-</div>
+            <div id="state" style="font-size:13px">LED on = unripe fruit</div>
+        </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+        <b>Log (prediction sent to /api/fruit -&gt; command received)</b>
+        <table id="log"><tr><th>#</th><th>Time</th><th>Top prediction</th><th>State</th><th>Command</th></tr></table>
+    </div>
+
+    <script>
+        let model, autoTimer = null, count = 0;
+        const video = document.getElementById("video");
+        const canvas = document.getElementById("canvas");
+
+        function setStatus(t) { document.getElementById("status").innerText = t; }
+
+        async function init() {
+            // 1. Get the model URL from the serverless function (Environment Variable TM_MODEL_URL)
+            const settings = await (await fetch("/api/fruit")).json();
+            if (!settings.modelUrl) {
+                setStatus("TM_MODEL_URL is missing in the Vercel environment variables");
+                return;
+            }
+            let url = settings.modelUrl.endsWith("/") ? settings.modelUrl : settings.modelUrl + "/";
+
+            // 2. Load the image classification model trained with Teachable Machine
+            model = await tmImage.load(url + "model.json", url + "metadata.json");
+
+            // 3. Start the camera (back camera on a phone, webcam on a laptop)
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: "environment", width: 640, height: 480 }, audio: false
+            });
+            video.srcObject = stream;
+
+            document.getElementById("captureBtn").disabled = false;
+            setStatus("Model loaded: classes = " + model.getClassLabels().join(", ") +
+                      " | threshold = " + settings.threshold);
+        }
+
+        // Capture one image from the camera (like the camera sensor in the lesson) and classify it
+        async function captureAndClassify() {
+            // crop the centre square of the video to 224 x 224 (input size of the model)
+            const s = Math.min(video.videoWidth, video.videoHeight);
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(video, (video.videoWidth - s) / 2, (video.videoHeight - s) / 2, s, s, 0, 0, 224, 224);
+
+            const predictions = await model.predict(canvas);
+            document.getElementById("predictions").innerHTML = predictions
+                .map(p => p.className + ": " + (p.probability * 100).toFixed(1) + " %").join("<br>");
+
+            // Send the prediction values to the serverless function, which decides and returns a command
+            const r = await fetch("/api/fruit", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ predictions: predictions.map(p => ({ className: p.className, probability: p.probability })) })
+            });
+            const result = await r.json();
+            applyCommand(result);
+        }
+
+        // The actuator: execute the command received from the cloud
+        function applyCommand(result) {
+            const led = document.getElementById("led");
+            led.className = result.command === "LED_ON" ? "on" : result.command === "LED_BLINK" ? "blink" : "";
+            document.getElementById("command").innerText = result.command;
+            document.getElementById("state").innerText = "Fruit: " + result.state;
+
+            count++;
+            const row = document.getElementById("log").insertRow(1);
+            row.innerHTML = "<td>" + count + "</td><td>" + new Date().toLocaleTimeString() + "</td><td>" +
+                result.top.className + " (" + (result.top.probability * 100).toFixed(1) + " %)</td><td>" +
+                result.state + "</td><td>" + result.command + "</td>";
+        }
+
+        function toggleAuto() {
+            if (document.getElementById("auto").checked) {
+                autoTimer = setInterval(captureAndClassify, 2000);
+            } else {
+                clearInterval(autoTimer);
+            }
+        }
+
+        init().catch(e => setStatus("Error: " + e.message));
+    </script>
+</body>
+</html>
